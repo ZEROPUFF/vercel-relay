@@ -1,1 +1,7 @@
-{"functions":{"api/proxy.js":{"regions":["hkg1"]}}}
+{
+  "functions": {
+    "api/[...path].js": {
+      "regions": ["hkg1"]
+    }
+  }
+}
