@@ -17,6 +17,7 @@ import https from "node:https";
 import dns from "node:dns/promises";
 
 const TARGET = (process.env.RELAY_TARGET || "https://haokaapi.lot-ml.com").replace(/\/+$/, "");
+const TARGET_H5 = (process.env.RELAY_TARGET_H5 || "https://h5api.lot-ml.com").replace(/\/+$/, "");
 const SECRET = process.env.RELAY_SECRET || "";
 
 async function readBody(req) {
@@ -123,6 +124,17 @@ async function runDiag() {
     info.fetch = Object.assign({ ok: false, ms: Date.now() - t0 }, errInfo(e));
   }
 
+  info.h5Get = await new Promise((resolve) => {
+    const t0 = Date.now();
+    const req = https.get(TARGET_H5 + "/api/PackInfo/Detail", { timeout: 8000, family: 4 }, (r) => {
+      let b = "";
+      r.on("data", (c) => (b += c));
+      r.on("end", () => resolve({ ok: true, status: r.statusCode, ms: Date.now() - t0, body: b.slice(0, 120) }));
+    });
+    req.on("timeout", () => req.destroy(new Error("HTTPS_TIMEOUT")));
+    req.on("error", (e) => resolve(Object.assign({ ok: false, ms: Date.now() - t0 }, errInfo(e))));
+  });
+
   // 再试备用 IP（同域名第二个 A 记录）
   if (Array.isArray(info.dns) && info.dns[1]) {
     const ip2 = info.dns[1].address;
@@ -171,7 +183,17 @@ export default async function handler(req, res) {
     return;
   }
 
-  const target = TARGET + "/" + rest.map(encodeURIComponent).join("/") + queryOf(req);
+  // 详情接口在另一台虚拟主机 h5api.lot-ml.com：客户端用 .../<SECRET>/_h5/api/... 指定
+  let base = TARGET;
+  if (rest[0] === "_h5") {
+    rest.shift();
+    base = TARGET_H5;
+  }
+  if (!rest.length) {
+    res.status(404).json({ error: "not found", reason: "empty upstream path" });
+    return;
+  }
+  const target = base + "/" + rest.map(encodeURIComponent).join("/") + queryOf(req);
 
   const headers = {};
   for (const h of ["authorization", "content-type", "user-agent", "origin", "referer", "accept"]) {
